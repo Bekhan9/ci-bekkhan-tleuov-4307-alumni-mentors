@@ -1,0 +1,16 @@
+variable "app_name" { type = string }
+variable "resource_prefix" { type = string }
+variable "vpc_cidr" { type = string }
+variable "traffic_pattern" { type = string }
+variable "rpo_hours" { type = number }
+variable "rto_hours" { type = number }
+variable "monthly_budget_usd" { type = number }
+variable "database_engine" { type = string }
+variable "clickhouse_enabled" { type = bool }
+variable "cluster_type" { type = string }
+variable "hpa_cpu_target" { type = number }
+variable "password_min_length" { type = number }
+variable "password_require_symbol" { type = bool }
+variable "cpu_alarm_threshold" { type = number }
+variable "alarm_5xx_per_min" { type = number }
+variable "backup_retention_days" { type = number }

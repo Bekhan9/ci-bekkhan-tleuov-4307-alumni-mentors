@@ -14,3 +14,12 @@ deploy
 *.md
 Makefile
 compose.yaml
+terraform
+archives
+private
+docs
+*.key
+*.pem
+scripts
+kubernetes
+.venv-cloud

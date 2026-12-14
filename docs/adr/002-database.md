@@ -1,0 +1,2 @@
+# PostgreSQL on separate EC2 instances
+The project needs replication across zones and control of recovery. The primary writes WAL and the standby streams it asynchronously over TLS. This keeps commits independent of the second zone. It makes replication lag a possible source of lost writes. Measure the last committed marker after promotion. Fence the original writer before promotion. Never restart a divergent writer. Logical dumps go to S3 every two hours and DLM snapshots run daily. A snapshot alone cannot satisfy a four-hour recovery point.

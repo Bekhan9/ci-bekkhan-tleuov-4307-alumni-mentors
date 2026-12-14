@@ -9,7 +9,7 @@ import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge, Histogram, generate_latest
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -206,6 +206,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             item = get_or_404(s, item_id)
             if not item.attachment_key:
                 raise HTTPException(404, "no attachment")
+            if settings.storage_backend == "s3":
+                url = storage.client.generate_presigned_url(
+                    "get_object", Params={"Bucket": settings.bucket, "Key": item.attachment_key}, ExpiresIn=60
+                )
+                return RedirectResponse(url, status_code=307)
             data = storage.get(item.attachment_key)
             headers = {"content-disposition": f'attachment; filename="{item.attachment_name}"'}
             return Response(data, media_type=item.attachment_type or "application/octet-stream", headers=headers)

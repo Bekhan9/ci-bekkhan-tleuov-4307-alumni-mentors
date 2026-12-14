@@ -1,0 +1,2 @@
+# EKS with a managed worker group
+For a personal account with credits and EKS access, use two private subnets and a managed worker group. The plan assumes a weekday noon demand peak in Almaty. Increase minimum capacity to three at 11:45 and return to two at 13:00. Node group CPU target tracking is independent of the pod HPA. The 55% worker target leaves room for scheduling before the pod CPU target of 70%. It does not react directly to unschedulable pods. Check both layers during the load test. The control plane and idle workers incur costs. Recreate only for measurements.

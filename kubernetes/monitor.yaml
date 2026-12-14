@@ -1,0 +1,13 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: mentors
+  namespace: monitoring
+  labels: {release: cloud}
+spec:
+  namespaceSelector:
+    matchNames: [mentors]
+  selector:
+    matchLabels: {app: mentors}
+  endpoints:
+    - {port: http, path: /metrics, interval: 15s}

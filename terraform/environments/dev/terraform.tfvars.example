@@ -1,0 +1,16 @@
+app_name                = "Example project"
+resource_prefix         = "ci-example-0000"
+vpc_cidr                = "10.173.0.0/16"
+traffic_pattern         = "scheduled-peaks"
+rpo_hours               = 4
+rto_hours               = 1
+monthly_budget_usd      = 15
+database_engine         = "postgresql"
+clickhouse_enabled      = false
+cluster_type            = "managed-k8s-if-credits"
+hpa_cpu_target          = 70
+password_min_length     = 14
+password_require_symbol = true
+cpu_alarm_threshold     = 60
+alarm_5xx_per_min       = 10
+backup_retention_days   = 14
