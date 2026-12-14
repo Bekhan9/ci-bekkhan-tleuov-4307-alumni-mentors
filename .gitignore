@@ -18,3 +18,27 @@ data/
 # keys
 *.pem
 *.key
+
+# Cloud infrastructure
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+.terraform/
+crash.log
+kubeconfig
+secrets/
+credentials
+.DS_Store
+.venv/
+archives/
+private/
+docs/evidence/
+*.tfstate*
+.venv-cloud/

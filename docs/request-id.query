@@ -1,0 +1,4 @@
+fields @timestamp, @message
+| filter @message like /REPLACE_WITH_REQUEST_ID/
+| sort @timestamp asc
+| limit 100
