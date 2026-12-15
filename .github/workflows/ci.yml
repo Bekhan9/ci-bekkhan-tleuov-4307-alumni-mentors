@@ -30,7 +30,7 @@ jobs:
           terraform init -backend=false
           terraform validate
           terraform test
-      - run: docker build -t mentors:ci .
+      - run: docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load -t mentors:ci .
       - run: docker run --rm -v "$PWD:/repo:ro" -w /repo zricethezav/gitleaks:v8.24.3 git --redact --log-opts="--all" .
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -68,17 +68,65 @@ jobs:
       - uses: actions/download-artifact@v4
         with: {name: scanned-image}
       - run: aws eks update-kubeconfig --name "$CLUSTER"
-      - if: inputs.rollback != true
+      - name: Publish single-platform image and check ECR
+        if: inputs.rollback != true
+        shell: bash
         run: |
+          set -euo pipefail
           docker load -i image.tar.gz
-          aws ecr get-login-password | docker login --username AWS --password-stdin "${REGISTRY%%/*}"
-          if ! aws ecr describe-images --repository-name "$CLUSTER" --image-ids imageTag="$GITHUB_SHA" >/dev/null 2>&1; then
-            docker tag mentors:ci "$REGISTRY:$GITHUB_SHA"
-            docker push "$REGISTRY:$GITHUB_SHA"
+          image="$REGISTRY:$GITHUB_SHA"
+          local_id=$(docker image inspect --format '{{.Id}}' mentors:ci)
+          [[ "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' mentors:ci)" == linux/amd64 ]]
+          get_image() {
+            aws ecr describe-images --repository-name "$CLUSTER" --image-ids "imageTag=$GITHUB_SHA" --output json
+          }
+          if ! data=$(get_image 2>lookup.err); then
+            grep -q ImageNotFoundException lookup.err || { cat lookup.err; exit 1; }
+            aws ecr get-login-password | docker login --username AWS --password-stdin "${REGISTRY%%/*}"
+            docker tag mentors:ci "$image"
+            docker image push --platform linux/amd64 "$image"
+            for i in {1..10}; do
+              if data=$(get_image 2>lookup.err); then break; fi
+              grep -q ImageNotFoundException lookup.err || { cat lookup.err; exit 1; }
+              sleep 3
+            done
           fi
-          aws ecr wait image-scan-complete --repository-name "$CLUSTER" --image-id imageTag="$GITHUB_SHA"
-          aws ecr describe-image-scan-findings --repository-name "$CLUSTER" --image-id imageTag="$GITHUB_SHA" | jq -e '.imageScanStatus.status=="COMPLETE" and ((.imageScanFindings.findingSeverityCounts.CRITICAL // 0)==0)'
-          kubectl -n mentors patch deployment mentors --type=strategic -p "{\"spec\":{\"template\":{\"spec\":{\"initContainers\":[{\"name\":\"credentials\",\"image\":\"$REGISTRY:$GITHUB_SHA\"}],\"containers\":[{\"name\":\"app\",\"image\":\"$REGISTRY:$GITHUB_SHA\",\"env\":[{\"name\":\"GIT_SHA\",\"value\":\"$GITHUB_SHA\"}]}]}}}}"
+          [[ -n "$data" ]] || { cat lookup.err; exit 1; }
+          media=$(jq -er '.imageDetails[0].imageManifestMediaType' <<<"$data")
+          digest=$(jq -er '.imageDetails[0].imageDigest' <<<"$data")
+          echo "$media $digest"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          case "$media" in
+            application/vnd.docker.distribution.manifest.v2+json|application/vnd.oci.image.manifest.v1+json) ;;
+            *) echo "::error::Expected single image, got $media"; exit 1 ;;
+          esac
+          remote_id=$(aws ecr batch-get-image --repository-name "$CLUSTER" --image-ids "imageDigest=$digest" --output json | jq -er '.images[0].imageManifest | fromjson | .config.digest')
+          [[ "$remote_id" == "$local_id" ]] || { echo "::error::Immutable tag contains another build"; exit 1; }
+          for i in {1..72}; do
+            if aws ecr describe-image-scan-findings --repository-name "$CLUSTER" --image-id "imageDigest=$digest" --no-paginate --output json >scan.json 2>scan.err; then
+              status=$(jq -er '.imageScanStatus.status' scan.json)
+              echo "ECR $i/72 $status"
+              case "$status" in
+                COMPLETE) break ;;
+                IN_PROGRESS|PENDING) ;;
+                *) jq .imageScanStatus scan.json; exit 1 ;;
+              esac
+            else
+              grep -Eq 'ScanNotFoundException|ImageNotFoundException' scan.err || { cat scan.err; exit 1; }
+              echo "Waiting for scan on push $i/72"
+            fi
+            sleep 5
+          done
+          [[ -s scan.json ]] || { cat scan.err; exit 1; }
+          jq '{imageId,imageScanStatus,counts:.imageScanFindings.findingSeverityCounts}' scan.json
+          jq -e --arg d "$digest" '.imageId.imageDigest==$d and .imageScanStatus.status=="COMPLETE" and (.imageScanFindings|type=="object") and ((.imageScanFindings.findingSeverityCounts.CRITICAL // 0)==0)' scan.json || { echo "::error::ECR scan incomplete, mismatched or CRITICAL"; exit 1; }
+      - name: Deploy verified image to EKS
+        if: inputs.rollback != true
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch=$(jq -nc --arg img "$REGISTRY:$GITHUB_SHA" --arg sha "$GITHUB_SHA" '{spec:{template:{spec:{initContainers:[{name:"credentials",image:$img}],containers:[{name:"app",image:$img,env:[{name:"GIT_SHA",value:$sha}]}]}}}}')
+          kubectl -n mentors patch deployment mentors --type=strategic -p "$patch"
       - if: inputs.rollback == true
         run: kubectl -n mentors rollout undo deployment/mentors
       - run: kubectl -n mentors rollout status deployment/mentors --timeout=5m
