@@ -52,7 +52,7 @@ resource "aws_iam_openid_connect_provider" "github" {
 }
 resource "aws_iam_role" "ci" {
   name               = "${var.p}-ci"
-  assume_role_policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Principal = { Federated = var.oidc != "" ? var.oidc : aws_iam_openid_connect_provider.github[0].arn }, Action = "sts:AssumeRoleWithWebIdentity", Condition = { StringEquals = { "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com", "token.actions.githubusercontent.com:sub" = "repo:${var.repo}:ref:refs/heads/main" } } }] })
+  assume_role_policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Principal = { Federated = var.oidc != "" ? var.oidc : aws_iam_openid_connect_provider.github[0].arn }, Action = "sts:AssumeRoleWithWebIdentity", Condition = { StringEquals = { "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com", "token.actions.githubusercontent.com:sub" = "repo:Bekhan9@233698482/ci-bekkhan-tleuov-4307-alumni-mentors@1496182921:ref:refs/heads/main" } } }] })
 }
 resource "aws_iam_role_policy" "ci" {
   role = aws_iam_role.ci.id

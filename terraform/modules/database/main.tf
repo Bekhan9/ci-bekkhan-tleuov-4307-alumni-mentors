@@ -17,8 +17,7 @@ resource "aws_launch_template" "pg" {
   instance_type = "t3.small"
   iam_instance_profile { name = var.profile }
   metadata_options { http_tokens = "required" }
-  vpc_security_group_ids = [var.n.security_groups.db]
-  user_data              = base64gzip(join("\n", ["#!/bin/bash", "export PREFIX=${var.p} ROLE=${each.key} BUCKET=${var.bucket} PRIMARY=${local.primary} SECONDARY=${local.replica} PERIOD=${var.hours} MINLEN=${var.length}", file("${path.module}/bootstrap.sh")]))
+  user_data = base64gzip(join("\n", ["#!/bin/bash", "export PREFIX=${var.p} ROLE=${each.key} BUCKET=${var.bucket} PRIMARY=${local.primary} SECONDARY=${local.replica} PERIOD=${var.hours} MINLEN=${var.length}", file("${path.module}/bootstrap.sh")]))
   dynamic "block_device_mappings" {
     for_each = { "/dev/sda1" = 12, "/dev/sdf" = 16 }
     content {
@@ -33,6 +32,7 @@ resource "aws_launch_template" "pg" {
   }
 }
 resource "aws_instance" "pg" {
+  vpc_security_group_ids      = [var.n.security_groups.db]
   for_each                    = { primary = "db_a", replica = "db_b" }
   subnet_id                   = var.n.subnets[each.value].id
   private_ip                  = cidrhost(var.n.subnets[each.value].cidr, 10)
