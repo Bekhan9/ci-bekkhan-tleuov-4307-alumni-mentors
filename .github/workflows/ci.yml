@@ -75,7 +75,7 @@ jobs:
           set -euo pipefail
           docker load -i image.tar.gz
           image="$REGISTRY:$GITHUB_SHA"
-          local_id=$(docker image inspect --format '{{.Id}}' mentors:ci)
+          fresh=no
           [[ "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' mentors:ci)" == linux/amd64 ]]
           get_image() {
             aws ecr describe-images --repository-name "$CLUSTER" --image-ids "imageTag=$GITHUB_SHA" --output json
@@ -84,7 +84,8 @@ jobs:
             grep -q ImageNotFoundException lookup.err || { cat lookup.err; exit 1; }
             aws ecr get-login-password | docker login --username AWS --password-stdin "${REGISTRY%%/*}"
             docker tag mentors:ci "$image"
-            docker image push --platform linux/amd64 "$image"
+            docker image push --platform linux/amd64 "$image" 2>&1 | tee push.log
+            fresh=yes
             for i in {1..10}; do
               if data=$(get_image 2>lookup.err); then break; fi
               grep -q ImageNotFoundException lookup.err || { cat lookup.err; exit 1; }
@@ -100,8 +101,19 @@ jobs:
             application/vnd.docker.distribution.manifest.v2+json|application/vnd.oci.image.manifest.v1+json) ;;
             *) echo "::error::Expected single image, got $media"; exit 1 ;;
           esac
-          remote_id=$(aws ecr batch-get-image --repository-name "$CLUSTER" --image-ids "imageDigest=$digest" --output json | jq -er '.images[0].imageManifest | fromjson | .config.digest')
-          [[ "$remote_id" == "$local_id" ]] || { echo "::error::Immutable tag contains another build"; exit 1; }
+          if [[ "$fresh" == yes ]]; then
+            pushed=$(awk '/digest: sha256:/ {for (i=1;i<NF;i++) if ($i=="digest:") print $(i+1)}' push.log | tail -1)
+            echo "Docker push=$pushed ECR=$digest"
+            [[ "$pushed" == "$digest" ]] || { echo "::error::Push digest missing or inconsistent with ECR"; exit 1; }
+          else
+            echo "Tag already exists. Checking the saved artifact before reuse."
+            config=$(tar -xOzf image.tar.gz manifest.json | jq -er 'if length==1 then .[0].Config else error("Expected one image") end')
+            [[ "$config" =~ ^(blobs/sha256/[a-f0-9]{64}|[a-f0-9]{64}\.json)$ ]] || { echo "::error::Unexpected config path"; exit 1; }
+            saved="sha256:$(tar -xOzf image.tar.gz "$config" | sha256sum | cut -d' ' -f1)"
+            remote=$(aws ecr batch-get-image --repository-name "$CLUSTER" --image-ids "imageDigest=$digest" --output json | jq -er '.images[0].imageManifest | fromjson | .config.digest')
+            echo "Saved config=$saved ECR config=$remote"
+            [[ "$saved" == "$remote" ]] || { echo "::error::Tag already exists with a different config"; exit 1; }
+          fi
           for i in {1..72}; do
             if aws ecr describe-image-scan-findings --repository-name "$CLUSTER" --image-id "imageDigest=$digest" --no-paginate --output json >scan.json 2>scan.err; then
               status=$(jq -er '.imageScanStatus.status' scan.json)
